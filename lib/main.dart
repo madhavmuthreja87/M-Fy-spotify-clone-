@@ -55,6 +55,7 @@ void main() async {
   await Hive.openBox("mostPlayedBox");
   await Hive.openBox("downloadedSongs");
   await Hive.openBox("artistsBox");
+  await Hive.openBox("listeningStatsBox");
 
   await Permission.notification.request();
   final handler = await AudioService.init<MyAudioHandler>(

@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
+import 'package:provider/provider.dart';
+import 'package:sf/providers/track_provider.dart';
 
 class ListeningStatsScreen extends StatefulWidget {
   const ListeningStatsScreen({super.key});
@@ -36,6 +38,7 @@ class _ListeningStatsScreenState extends State<ListeningStatsScreen> {
     final weekText =
         '${formatter.format(startDate)} - ${formatter.format(endDate)}';
 
+    final tracker = context.watch<TrackProvider>();
     return Scaffold(
       backgroundColor: const Color(0xFF121212),
 
@@ -102,7 +105,7 @@ class _ListeningStatsScreenState extends State<ListeningStatsScreen> {
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 26.0),
               child: SizedBox(
-                height: MediaQuery.sizeOf(context).height / 2,
+                height: MediaQuery.sizeOf(context).height / 1.5,
                 width: double.infinity,
 
                 child: Row(
@@ -119,13 +122,13 @@ class _ListeningStatsScreenState extends State<ListeningStatsScreen> {
                               borderRadius: BorderRadius.circular(6),
                               color: const Color.fromARGB(88, 136, 136, 136),
                             ),
-                            height: MediaQuery.sizeOf(context).height / 8,
+                            height: MediaQuery.sizeOf(context).height / 7,
 
                             padding: const EdgeInsets.symmetric(
                               vertical: 6,
                               horizontal: 8,
                             ),
-                            child: const Column(
+                            child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Text(
@@ -137,10 +140,10 @@ class _ListeningStatsScreenState extends State<ListeningStatsScreen> {
                                   ),
                                 ),
                                 Text(
-                                  "116",
+                                  '${tracker.weeklyListeningMinutes} minutes',
                                   style: TextStyle(
                                     color: Colors.white,
-                                    fontSize: 42,
+                                    fontSize: 40,
                                     fontWeight: FontWeight.w800,
                                   ),
                                 ),
@@ -162,7 +165,7 @@ class _ListeningStatsScreenState extends State<ListeningStatsScreen> {
                               vertical: 6,
                               horizontal: 8,
                             ),
-                            child: const Column(
+                            child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Row(
@@ -185,7 +188,7 @@ class _ListeningStatsScreenState extends State<ListeningStatsScreen> {
                                   ],
                                 ),
                                 Text(
-                                  "AP Dhillon",
+                                  "${tracker.weeklyTopArtists}",
                                   style: TextStyle(
                                     color: Colors.white,
                                     fontSize: 26,
@@ -213,14 +216,14 @@ class _ListeningStatsScreenState extends State<ListeningStatsScreen> {
                           vertical: 6,
                           horizontal: 8,
                         ),
-                        child: const Column(
+                        child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Row(
                               mainAxisAlignment: MainAxisAlignment.spaceBetween,
                               children: [
                                 Text(
-                                  "Top artist",
+                                  "Top song",
                                   style: TextStyle(
                                     fontSize: 11,
                                     color: Colors.grey,
@@ -235,11 +238,22 @@ class _ListeningStatsScreenState extends State<ListeningStatsScreen> {
                               ],
                             ),
                             Text(
-                              "AP Dhillon",
+                              "${tracker.weeklyTopSongs.first['title']}",
+                              maxLines: 3,
                               style: TextStyle(
                                 color: Colors.white,
                                 fontSize: 26,
                                 fontWeight: FontWeight.w800,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                            Container(
+                              height:
+                                  MediaQuery.sizeOf(context).height * (3 / 12),
+                              child: ClipRRect(
+                                child: Image.network(
+                                  tracker.weeklyTopSongs.first['artwork'],
+                                ),
                               ),
                             ),
                           ],

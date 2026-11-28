@@ -36,6 +36,12 @@ class TrackProvider extends ChangeNotifier {
   final Box playlistBox = Hive.box("playlistBox");
   final Box mostPlayedBox = Hive.box("mostPlayedBox");
   final Box downloadedSongsBox = Hive.box('downloadedSongs');
+  final Box listeningStatsBox = Hive.box('listeningStatsBox');
+
+  Duration? _lastPosition;
+  int _pendingListeningMs = 0;
+  String? _trackingSongId;
+  static const int _flushThresholdMs = 15000;
 
   final YoutubeServices _ytService = YoutubeServices();
   final DownloadService _downloadService = DownloadService();
@@ -155,6 +161,7 @@ class TrackProvider extends ChangeNotifier {
   }
 
   TrackProvider(this.handler) {
+    player.positionStream.listen(_trackListeningTime);
     handler.onNext = () async {
       log('TRACK PROVIDER: onNext callback received');
       await playNextInQueue();
@@ -180,10 +187,35 @@ class TrackProvider extends ChangeNotifier {
     });
   }
 
+  DateTime get weekStart {
+    final now = DateTime.now();
+    return DateTime(
+      now.year,
+      now.month,
+      now.day,
+    ).subtract(Duration(days: now.weekday - 1));
+  }
+
+  List<Map<String, dynamic>> get weeklyListeningRecords {
+    final start = weekStart;
+
+    return listeningStatsBox.values
+        .map((e) => Map<String, dynamic>.from(e))
+        .where((song) {
+          final date = DateTime.parse(song['date']);
+          return !date.isBefore(start);
+        })
+        .toList();
+  }
+
   bool _isYoutubeId(String id) => RegExp(r'^[A-Za-z0-9_-]{11}$').hasMatch(id);
 
   // --- CORE: AUDIO ONLY ---
   Future<void> setSongAndPlay(TrackModel song) async {
+    await _saveListeningTime();
+
+    _trackingSongId = song.id;
+    _lastPosition = null;
     final token = ++_playToken;
     currentSong = song;
     isPlaying = false;
@@ -242,14 +274,19 @@ class TrackProvider extends ChangeNotifier {
 
   Future<void> pause() async {
     await handler.pause();
+    _lastPosition = null;
+    await _saveListeningTime();
   }
 
   Future<void> resume() async {
+    _lastPosition = null;
     await handler.play();
   }
 
   Future<void> stop() async {
     await handler.stop();
+    _lastPosition = null;
+    await _saveListeningTime();
   }
 
   Future<void> removePlayer() async {
@@ -259,6 +296,128 @@ class TrackProvider extends ChangeNotifier {
     isPlaying = false;
 
     notifyListeners();
+  }
+
+  void _trackListeningTime(Duration position) {
+    if (!player.playing || currentSong == null) {
+      _lastPosition = null;
+      return;
+    }
+
+    final song = currentSong!;
+
+    if (_trackingSongId != song.id) {
+      _trackingSongId = song.id;
+      _lastPosition = position;
+      return;
+    }
+
+    final previous = _lastPosition;
+    _lastPosition = position;
+
+    if (previous == null) return;
+
+    final difference = position.inMilliseconds - previous.inMilliseconds;
+
+    // Ignore seeking and unexpected position jumps.
+    if (difference <= 0 || difference > 2000) return;
+
+    _pendingListeningMs += difference;
+
+    if (_pendingListeningMs >= _flushThresholdMs) {
+      _saveListeningTime();
+    }
+  }
+
+  Future<void> _saveListeningTime() async {
+    if (_pendingListeningMs <= 0 || currentSong == null) {
+      return;
+    }
+
+    final song = currentSong!;
+    final now = DateTime.now();
+
+    final dateKey =
+        '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
+    final key = '${dateKey}_${song.id}';
+    final existing = Map<String, dynamic>.from(
+      listeningStatsBox.get(
+        key,
+        defaultValue: {
+          'songId': song.id,
+          'title': song.title,
+          'artist': song.artist,
+          'artwork': song.artwork,
+          'date': dateKey,
+          'listenedMs': 0,
+        },
+      ),
+    );
+
+    existing['listenedMs'] =
+        (existing['listenedMs'] as int) + _pendingListeningMs;
+
+    // Reset before awaiting to avoid duplicate writes.
+    final milliseconds = _pendingListeningMs;
+    _pendingListeningMs = 0;
+
+    try {
+      await listeningStatsBox.put(key, existing);
+    } catch (e) {
+      _pendingListeningMs += milliseconds;
+      rethrow;
+    }
+  }
+
+  int get weeklyListeningMinutes {
+    final totalMs = weeklyListeningRecords.fold<int>(
+      0,
+      (sum, song) => sum + (song['listenedMs'] as int),
+    );
+
+    return totalMs ~/ 60000;
+  }
+
+  List<Map<String, dynamic>> get weeklyTopArtists {
+    final Map<String, int> artists = {};
+
+    for (final song in weeklyListeningRecords) {
+      final artist = song['artist'] ?? 'Unknown Artist';
+
+      artists[artist] = (artists[artist] ?? 0) + (song['listenedMs'] as int);
+    }
+
+    final result = artists.entries
+        .map((e) => {'artist': e.key, 'minutes': e.value ~/ 60000})
+        .toList();
+
+    result.sort((a, b) => (b['minutes'] as int).compareTo(a['minutes'] as int));
+
+    return result;
+  }
+
+  List<Map<String, dynamic>> get weeklyTopSongs {
+    final Map<String, Map<String, dynamic>> songs = {};
+
+    for (final song in weeklyListeningRecords) {
+      final id = song['songId'].toString();
+
+      if (songs.containsKey(id)) {
+        songs[id]!['listenedMs'] += song['listenedMs'] as int;
+      } else {
+        songs[id] = Map<String, dynamic>.from(song);
+      }
+    }
+
+    final result = songs.values.toList();
+
+    result.sort(
+      (a, b) => (b['listenedMs'] as int).compareTo(a['listenedMs'] as int),
+    );
+
+    return result.take(5).map((song) {
+      return {...song, 'minutes': (song['listenedMs'] as int) ~/ 60000};
+    }).toList();
   }
 
   // --- REST UNCHANGED ---
