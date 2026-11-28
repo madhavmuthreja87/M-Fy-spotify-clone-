@@ -120,9 +120,9 @@ class _ListeningStatsScreenState extends State<ListeningStatsScreen> {
                           Container(
                             decoration: BoxDecoration(
                               borderRadius: BorderRadius.circular(6),
-                              color: const Color.fromARGB(88, 136, 136, 136),
+                              color: const Color.fromARGB(86, 100, 100, 100),
                             ),
-                            height: MediaQuery.sizeOf(context).height / 7,
+                            height: MediaQuery.sizeOf(context).height / 7.5,
 
                             padding: const EdgeInsets.symmetric(
                               vertical: 6,
@@ -140,10 +140,10 @@ class _ListeningStatsScreenState extends State<ListeningStatsScreen> {
                                   ),
                                 ),
                                 Text(
-                                  '${tracker.weeklyListeningMinutes} minutes',
+                                  '${tracker.weeklyListeningMinutes}',
                                   style: TextStyle(
                                     color: Colors.white,
-                                    fontSize: 40,
+                                    fontSize: 50,
                                     fontWeight: FontWeight.w800,
                                   ),
                                 ),
@@ -157,7 +157,7 @@ class _ListeningStatsScreenState extends State<ListeningStatsScreen> {
                           Container(
                             decoration: BoxDecoration(
                               borderRadius: BorderRadius.circular(6),
-                              color: const Color.fromARGB(88, 136, 136, 136),
+                              color: const Color.fromARGB(86, 100, 100, 100),
                             ),
                             height: MediaQuery.sizeOf(context).height * (3 / 9),
 
@@ -188,7 +188,7 @@ class _ListeningStatsScreenState extends State<ListeningStatsScreen> {
                                   ],
                                 ),
                                 Text(
-                                  "${tracker.weeklyTopArtists}",
+                                  "${tracker.weeklyTopArtists.first['artist']}",
                                   style: TextStyle(
                                     color: Colors.white,
                                     fontSize: 26,
@@ -210,11 +210,11 @@ class _ListeningStatsScreenState extends State<ListeningStatsScreen> {
                         height: MediaQuery.sizeOf(context).height * (3 / 9),
                         decoration: BoxDecoration(
                           borderRadius: BorderRadius.circular(6),
-                          color: const Color.fromARGB(88, 136, 136, 136),
+                          color: const Color.fromARGB(86, 100, 100, 100),
                         ),
                         padding: const EdgeInsets.symmetric(
                           vertical: 6,
-                          horizontal: 8,
+                          horizontal: 9,
                         ),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
@@ -239,21 +239,24 @@ class _ListeningStatsScreenState extends State<ListeningStatsScreen> {
                             ),
                             Text(
                               "${tracker.weeklyTopSongs.first['title']}",
-                              maxLines: 3,
+                              maxLines: 2,
                               style: TextStyle(
                                 color: Colors.white,
-                                fontSize: 26,
+                                fontSize: 23,
                                 fontWeight: FontWeight.w800,
                                 overflow: TextOverflow.ellipsis,
                               ),
                             ),
+                            const SizedBox(height: 4),
                             Container(
+                              decoration: BoxDecoration(
+                                borderRadius: BorderRadius.circular(10),
+                              ),
                               height:
-                                  MediaQuery.sizeOf(context).height * (3 / 12),
-                              child: ClipRRect(
-                                child: Image.network(
-                                  tracker.weeklyTopSongs.first['artwork'],
-                                ),
+                                  MediaQuery.sizeOf(context).height * (3 / 15),
+                              child: Image.network(
+                                fit: BoxFit.cover,
+                                tracker.weeklyTopSongs.first['artwork'],
                               ),
                             ),
                           ],
