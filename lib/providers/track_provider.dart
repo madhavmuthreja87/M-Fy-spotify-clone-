@@ -50,6 +50,7 @@ class TrackProvider extends ChangeNotifier {
   final Map<String, CancelToken> _downloadTokens = {};
   final Set<String> downloadingSongIds = {};
   int _playToken = 0;
+  bool _isHandlingCompletion = false;
 
   String get userDocId {
     final user = FirebaseAuth.instance.currentUser;
@@ -132,6 +133,100 @@ class TrackProvider extends ChangeNotifier {
     log("ALL LOCAL MUSIC DATA CLEARED");
   }
 
+  Future<void> _handleSongCompleted() async {
+    if (_isHandlingCompletion) return;
+
+    _isHandlingCompletion = true;
+
+    try {
+      // First, check whether there is a next song in the existing queue.
+      if (_queue.isNotEmpty) {
+        final currentIndex = currentQueueIndex == -1
+            ? _queue.indexWhere((song) => song.id == currentSong?.id)
+            : currentQueueIndex;
+
+        final nextIndex = currentIndex == -1 ? 0 : currentIndex + 1;
+
+        if (nextIndex < _queue.length) {
+          await playNextInQueue();
+          return;
+        }
+      }
+
+      // If there is no next queued song, use same-artist autoplay.
+      await _playNextSongBySameArtist();
+    } catch (e, stack) {
+      log('AUTOPLAY ERROR: $e', stackTrace: stack);
+    } finally {
+      _isHandlingCompletion = false;
+    }
+  }
+
+  Future<void> _playNextSongBySameArtist() async {
+    final finishedSong = currentSong;
+
+    if (finishedSong == null || finishedSong.artist.trim().isEmpty) {
+      log('AUTOPLAY: No current song or artist found');
+      return;
+    }
+
+    // Remember which song was playing when the search started.
+    final startingToken = _playToken;
+
+    try {
+      final artist = finishedSong.artist.trim();
+
+      log('AUTOPLAY: Searching songs by $artist');
+
+      // Use your existing YouTube search service.
+      final videos = await _ytService.searchFromYoutube('$artist songs');
+
+      // Check whether the user started another song while searching.
+      if (_playToken != startingToken || currentSong?.id != finishedSong.id) {
+        log('AUTOPLAY: Search result ignored because song changed');
+        return;
+      }
+
+      // Remove the current song and duplicate results.
+      final seenIds = <String>{};
+
+      final recommendations = videos.where((video) {
+        final id = video.id.value;
+
+        if (id == finishedSong.id || !seenIds.add(id)) {
+          return false;
+        }
+
+        return true;
+      }).toList();
+
+      if (recommendations.isEmpty) {
+        log('AUTOPLAY: No other songs found for $artist');
+        return;
+      }
+
+      // Convert YouTube search result into your TrackModel.
+      final video = recommendations.first;
+
+      final nextSong = TrackModel(
+        id: video.id.value,
+        title: video.title,
+        artist: video.author,
+        duration: video.duration?.inSeconds ?? 0,
+        isStreamable: 'true',
+        artwork: video.thumbnails.maxResUrl,
+        streamUrl: null,
+      );
+
+      log('AUTOPLAY: Playing ${nextSong.title} by ${nextSong.artist}');
+
+      // Use your existing playback method.
+      await setSongAndPlay(nextSong);
+    } catch (e, stack) {
+      log('SAME ARTIST AUTOPLAY FAILED: $e', stackTrace: stack);
+    }
+  }
+
   Future<void> playPreviousInQueue() async {
     if (_queue.isEmpty) {
       log('PREVIOUS: Queue is empty');
@@ -182,7 +277,7 @@ class TrackProvider extends ChangeNotifier {
 
     player.processingStateStream.listen((state) {
       if (state == ProcessingState.completed) {
-        playNextInQueue();
+        _handleSongCompleted();
       }
     });
   }
