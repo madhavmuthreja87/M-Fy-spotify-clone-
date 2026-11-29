@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:sf/providers/sign_up_provider.dart';
 import 'package:sf/screens/artist_screen.dart';
+import 'package:sf/screens/custom_drawer.dart';
 import 'package:sf/services/audis_api.dart';
 import 'package:sf/providers/track_provider.dart';
 import 'package:sf/screens/create_playlist.dart';
@@ -21,6 +22,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
+      drawer: CustomDrawer(),
       extendBody: true,
       extendBodyBehindAppBar: true,
       backgroundColor: const Color(0xFF121212),

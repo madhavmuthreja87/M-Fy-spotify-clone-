@@ -33,7 +33,11 @@ import 'package:firebase_crashlytics/firebase_crashlytics.dart';
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
+  print("1. Starting Firebase");
+
   await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
+
+  print("2. Firebase initialized");
 
   await FirebasePerformance.instance.setPerformanceCollectionEnabled(true);
 
@@ -57,7 +61,9 @@ void main() async {
   await Hive.openBox("artistsBox");
   await Hive.openBox("listeningStatsBox");
 
-  await Permission.notification.request();
+  if (!kIsWeb) {
+    await Permission.notification.request();
+  }
   final handler = await AudioService.init<MyAudioHandler>(
     builder: () => MyAudioHandler(),
     config: const AudioServiceConfig(

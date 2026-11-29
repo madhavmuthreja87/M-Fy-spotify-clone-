@@ -17,29 +17,17 @@ import 'package:flutter/foundation.dart'
 class DefaultFirebaseOptions {
   static FirebaseOptions get currentPlatform {
     if (kIsWeb) {
-      throw UnsupportedError(
-        'DefaultFirebaseOptions have not been configured for web - '
-        'you can reconfigure this by running the FlutterFire CLI again.',
-      );
+      return web;
     }
     switch (defaultTargetPlatform) {
       case TargetPlatform.android:
         return android;
       case TargetPlatform.iOS:
-        throw UnsupportedError(
-          'DefaultFirebaseOptions have not been configured for ios - '
-          'you can reconfigure this by running the FlutterFire CLI again.',
-        );
+        return ios;
       case TargetPlatform.macOS:
-        throw UnsupportedError(
-          'DefaultFirebaseOptions have not been configured for macos - '
-          'you can reconfigure this by running the FlutterFire CLI again.',
-        );
+        return macos;
       case TargetPlatform.windows:
-        throw UnsupportedError(
-          'DefaultFirebaseOptions have not been configured for windows - '
-          'you can reconfigure this by running the FlutterFire CLI again.',
-        );
+        return windows;
       case TargetPlatform.linux:
         throw UnsupportedError(
           'DefaultFirebaseOptions have not been configured for linux - '
@@ -58,5 +46,47 @@ class DefaultFirebaseOptions {
     messagingSenderId: '285655669071',
     projectId: 'm-fy-e062c',
     storageBucket: 'm-fy-e062c.firebasestorage.app',
+  );
+
+  static const FirebaseOptions web = FirebaseOptions(
+    apiKey: 'AIzaSyDfmrwYBpPFPVQrPdx8lKIjXvYeCCddUdA',
+    appId: '1:285655669071:web:d8d26f6ba40938aaf70d3a',
+    messagingSenderId: '285655669071',
+    projectId: 'm-fy-e062c',
+    authDomain: 'm-fy-e062c.firebaseapp.com',
+    storageBucket: 'm-fy-e062c.firebasestorage.app',
+    measurementId: 'G-F3RSPJKS5S',
+  );
+
+  static const FirebaseOptions macos = FirebaseOptions(
+    apiKey: 'AIzaSyC0dmuyLJyi5Bj2oYHf5hpAXb2uC9P7sZU',
+    appId: '1:285655669071:ios:8e5676353155bbb8f70d3a',
+    messagingSenderId: '285655669071',
+    projectId: 'm-fy-e062c',
+    storageBucket: 'm-fy-e062c.firebasestorage.app',
+    androidClientId: '285655669071-p2iscsuh3cv94rfpg4hgsl48no4l0jep.apps.googleusercontent.com',
+    iosClientId: '285655669071-qt1r7lrrnqgdp6jaegd1pfai63nf7gbs.apps.googleusercontent.com',
+    iosBundleId: 'com.example.sf',
+  );
+
+  static const FirebaseOptions ios = FirebaseOptions(
+    apiKey: 'AIzaSyC0dmuyLJyi5Bj2oYHf5hpAXb2uC9P7sZU',
+    appId: '1:285655669071:ios:8e5676353155bbb8f70d3a',
+    messagingSenderId: '285655669071',
+    projectId: 'm-fy-e062c',
+    storageBucket: 'm-fy-e062c.firebasestorage.app',
+    androidClientId: '285655669071-p2iscsuh3cv94rfpg4hgsl48no4l0jep.apps.googleusercontent.com',
+    iosClientId: '285655669071-qt1r7lrrnqgdp6jaegd1pfai63nf7gbs.apps.googleusercontent.com',
+    iosBundleId: 'com.example.sf',
+  );
+
+  static const FirebaseOptions windows = FirebaseOptions(
+    apiKey: 'AIzaSyDfmrwYBpPFPVQrPdx8lKIjXvYeCCddUdA',
+    appId: '1:285655669071:web:4b0f23cc6e297f3df70d3a',
+    messagingSenderId: '285655669071',
+    projectId: 'm-fy-e062c',
+    authDomain: 'm-fy-e062c.firebaseapp.com',
+    storageBucket: 'm-fy-e062c.firebasestorage.app',
+    measurementId: 'G-THGVZBCQDE',
   );
 }
