@@ -59,7 +59,7 @@ class TrackProvider extends ChangeNotifier {
       throw Exception('User not logged in');
     }
 
-    return "${user.email!.split('@').first}__${user.uid.substring(0, 3)}";
+    return user.uid;
   }
 
   void addToQueue(TrackModel song) {
@@ -588,7 +588,12 @@ class TrackProvider extends ChangeNotifier {
       'playedAt': DateTime.now().millisecondsSinceEpoch,
     });
 
-    await saveSongToCloudRecents('recents', song);
+    try {
+      await saveSongToCloudRecents('recents', song);
+      log('CLOUD RECENTS: Song saved successfully');
+    } catch (e) {
+      log('CLOUD RECENTS ERROR: $e');
+    }
   }
 
   Future<void> saveSongToCloudRecents(
@@ -596,11 +601,20 @@ class TrackProvider extends ChangeNotifier {
     TrackModel song,
   ) async {
     final user = FirebaseAuth.instance.currentUser;
-    if (user == null) return;
+
+    if (user == null) {
+      print("FIREBASE: User is not logged in");
+      return;
+    }
+
+    print("========== FIREBASE DEBUG ==========");
+    print("AUTH UID: ${user.uid}");
+    print("DOCUMENT USER ID: ${user.uid}");
+    print("====================================");
 
     await FirebaseFirestore.instance
         .collection('users')
-        .doc(userDocId)
+        .doc(user.uid)
         .collection(collection)
         .doc(song.id)
         .set({

@@ -18,38 +18,108 @@ class SignUpProvider extends ChangeNotifier {
 
   final Box artistsBox = Hive.box("artistsBox");
 
-  Future<void> restoreProfileFromCloud() async {
+  // Custom Firestore document ID
+  String getUserDocId(User user) {
+    if (user.email == null || user.uid.length < 3) {
+      throw Exception('Invalid user details');
+    }
+
+    return '${user.email!.split('@').first}__${user.uid.substring(0, 3)}';
+  }
+
+  // SAVE PROFILE TO FIRESTORE
+  Future<void> saveProfileToCloud() async {
     final user = FirebaseAuth.instance.currentUser;
 
-    if (user == null || user.email == null) {
+    if (user == null) {
       throw Exception('User not logged in');
     }
 
-    final userDocId =
-        '${user.email!.split('@').first}__${user.uid.substring(0, 3)}';
+    try {
+      final userDocId = getUserDocId(user);
 
-    final snapshot = await FirebaseFirestore.instance
-        .collection('users')
-        .doc(userDocId)
-        .get();
+      await FirebaseFirestore.instance.collection('users').doc(userDocId).set({
+        'uid': user.uid,
+        'name': name,
+        'email': user.email,
+        'username': username,
+        'pic': pic,
+        'gender': gender,
+        'dob': dob?.toIso8601String(),
+        'languages': languages,
+        'artists': artists,
+        'genres': genres,
+        'updatedAt': FieldValue.serverTimestamp(),
+      }, SetOptions(merge: true));
 
-    if (!snapshot.exists) {
-      throw Exception('User document not found');
+      print('PROFILE SAVED SUCCESSFULLY');
+    } on FirebaseException catch (e) {
+      print('FIRESTORE ERROR: ${e.code}');
+      print('MESSAGE: ${e.message}');
+      rethrow;
+    }
+  }
+
+  // RESTORE PROFILE FROM FIRESTORE
+  Future<void> restoreProfileFromCloud() async {
+    final user = FirebaseAuth.instance.currentUser;
+
+    if (user == null) {
+      throw Exception('User not logged in');
     }
 
-    final data = snapshot.data()!;
+    try {
+      final userDocId = getUserDocId(user);
 
-    final List<String> cloudArtists = List<String>.from(data['artists'] ?? []);
+      final snapshot = await FirebaseFirestore.instance
+          .collection('users')
+          .doc(userDocId)
+          .get();
 
-    await artistsBox.clear();
+      if (!snapshot.exists) {
+        throw Exception('User document not found');
+      }
 
-    for (final artist in cloudArtists) {
-      await artistsBox.put(artist, {"name": artist});
+      final data = snapshot.data()!;
+
+      if (data['uid'] != user.uid) {
+        throw Exception('Profile ownership mismatch');
+      }
+
+      name = data['name'] ?? '';
+      email = data['email'] ?? '';
+      username = data['username'] ?? '';
+      pic = data['pic'] ?? '';
+      gender = data['gender'] ?? '';
+
+      final dobValue = data['dob'];
+
+      if (dobValue is Timestamp) {
+        dob = dobValue.toDate();
+      } else if (dobValue is String) {
+        dob = DateTime.tryParse(dobValue);
+      } else {
+        dob = null;
+      }
+
+      languages = List<String>.from(data['languages'] ?? []);
+      artists = List<String>.from(data['artists'] ?? []);
+      genres = List<String>.from(data['genres'] ?? []);
+
+      await artistsBox.clear();
+
+      for (final artist in artists) {
+        await artistsBox.put(artist, {'name': artist});
+      }
+
+      notifyListeners();
+
+      print('PROFILE RESTORED SUCCESSFULLY');
+    } on FirebaseException catch (e) {
+      print('FIRESTORE ERROR: ${e.code}');
+      print('MESSAGE: ${e.message}');
+      rethrow;
     }
-
-    artists = cloudArtists;
-
-    notifyListeners();
   }
 
   void setName(String value) {
@@ -89,9 +159,11 @@ class SignUpProvider extends ChangeNotifier {
 
   Future<void> setArtists(List<String> value) async {
     artists = value;
-    for (String v in value) {
-      await artistsBox.put(v, {'name': v});
+
+    for (final artist in value) {
+      await artistsBox.put(artist, {'name': artist});
     }
+
     notifyListeners();
   }
 
