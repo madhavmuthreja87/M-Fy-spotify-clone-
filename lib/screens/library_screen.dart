@@ -72,7 +72,16 @@ class _LibraryScreenState extends State<LibraryScreen> {
           ],
         ),
         actions: [
-          Icon(Icons.camera_enhance_rounded, color: Colors.white, size: 29),
+          GestureDetector(
+            onTap: () => {
+              log("create playlist icon tapped"),
+              Navigator.push(
+                context,
+                MaterialPageRoute(builder: (context) => CreatePlaylist()),
+              ),
+            },
+            child: Icon(size: 40, Icons.add_rounded, color: Colors.white),
+          ),
           SizedBox(width: 12),
         ],
       ),

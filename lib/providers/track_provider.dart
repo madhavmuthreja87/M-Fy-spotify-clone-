@@ -516,64 +516,151 @@ class TrackProvider extends ChangeNotifier {
   }
 
   // --- REST UNCHANGED ---
+
   Future<void> restoreMusicDataFromCloud() async {
-    final userRef = FirebaseFirestore.instance
-        .collection('users')
-        .doc(userDocId);
+    try {
+      final currentUser = FirebaseAuth.instance.currentUser;
 
-    // ---------------- RECENT SONGS ----------------
+      if (currentUser == null) {
+        log('No authenticated user found');
+        return;
+      }
 
-    final recentSnapshot = await userRef.collection('recents').get();
+      final uid = currentUser.uid;
 
-    await recentBox.clear();
+      log('AUTH UID: $uid');
+      log('CURRENT userDocId: $userDocId');
 
-    for (final doc in recentSnapshot.docs) {
-      final data = doc.data();
+      // Find the user's Firestore document using Auth UID
+      final userSnapshot = await FirebaseFirestore.instance
+          .collection('users')
+          .where('uid', isEqualTo: uid)
+          .limit(1)
+          .get();
 
-      final playedAt = data['playedAt'];
+      if (userSnapshot.docs.isEmpty) {
+        log('No Firestore profile found for this UID');
+        return;
+      }
 
-      await recentBox.put(doc.id, {
-        'id': data['id'] ?? doc.id,
-        'title': data['title'],
-        'artist': data['artist'],
-        'duration': data['duration'],
-        'is_streamable': data['is_streamable'],
-        'artwork': data['artwork'],
-        'streamUrl': data['streamUrl'],
-        'playedAt': playedAt is Timestamp
-            ? playedAt.millisecondsSinceEpoch
-            : DateTime.now().millisecondsSinceEpoch,
-      });
+      final userRef = userSnapshot.docs.first.reference;
+
+      log('ACTUAL FIRESTORE DOCUMENT ID: ${userRef.id}');
+
+      // Fetch both collections before clearing local data
+      final recentSnapshot = await userRef.collection('recents').get();
+
+      final likedSnapshot = await userRef.collection('liked').get();
+
+      log('Cloud recents count: ${recentSnapshot.docs.length}');
+      log('Cloud liked count: ${likedSnapshot.docs.length}');
+
+      // Restore recent songs
+      await recentBox.clear();
+
+      for (final doc in recentSnapshot.docs) {
+        final data = doc.data();
+        final playedAt = data['playedAt'];
+
+        await recentBox.put(doc.id, {
+          'id': data['id'] ?? doc.id,
+          'title': data['title'],
+          'artist': data['artist'],
+          'duration': data['duration'],
+          'is_streamable': data['is_streamable'],
+          'artwork': data['artwork'],
+          'streamUrl': data['streamUrl'],
+          'playedAt': playedAt is Timestamp
+              ? playedAt.millisecondsSinceEpoch
+              : DateTime.now().millisecondsSinceEpoch,
+        });
+      }
+
+      // Restore liked songs
+      await likedBox.clear();
+
+      for (final doc in likedSnapshot.docs) {
+        final data = doc.data();
+
+        await likedBox.put(doc.id, {
+          'id': data['id'] ?? doc.id,
+          'title': data['title'],
+          'artist': data['artist'],
+          'duration': data['duration'],
+          'is_streamable': data['is_streamable'],
+          'artwork': data['artwork'],
+          'streamUrl': data['streamUrl'],
+        });
+      }
+
+      notifyListeners();
+
+      log('Recent songs restored: ${recentBox.length}');
+      log('Liked songs restored: ${likedBox.length}');
+    } catch (e, stackTrace) {
+      log('Music data restoration failed: $e');
+      log('$stackTrace');
     }
-
-    notifyListeners();
-    log('Recent songs restored: ${recentBox.length}');
-
-    // --------------- Liked Songs --------------------------
-    final likedSnapshot = await userRef.collection('liked').get();
-
-    await likedBox.clear();
-
-    for (final doc in likedSnapshot.docs) {
-      final data = doc.data();
-
-      await likedBox.put(doc.id, {
-        'id': data['id'] ?? doc.id,
-        'title': data['title'],
-        'artist': data['artist'],
-        'duration': data['duration'],
-        'is_streamable': data['is_streamable'],
-        'artwork': data['artwork'],
-        'streamUrl': data['streamUrl'],
-      });
-    }
-
-    notifyListeners();
-    log('Liked songs restored: ${likedBox.length}');
-
-    //--------------- playList Songs -------------------------
-    // final mostPlayedSnapshot=await userRef.collection('most')
   }
+
+  // Future<void> restoreMusicDataFromCloud() async {
+  //   final userRef = FirebaseFirestore.instance
+  //       .collection('users')
+  //       .doc(userDocId);
+
+  //   // ---------------- RECENT SONGS ----------------
+
+  //   final recentSnapshot = await userRef.collection('recents').get();
+
+  //   await recentBox.clear();
+
+  //   for (final doc in recentSnapshot.docs) {
+  //     final data = doc.data();
+
+  //     final playedAt = data['playedAt'];
+
+  //     await recentBox.put(doc.id, {
+  //       'id': data['id'] ?? doc.id,
+  //       'title': data['title'],
+  //       'artist': data['artist'],
+  //       'duration': data['duration'],
+  //       'is_streamable': data['is_streamable'],
+  //       'artwork': data['artwork'],
+  //       'streamUrl': data['streamUrl'],
+  //       'playedAt': playedAt is Timestamp
+  //           ? playedAt.millisecondsSinceEpoch
+  //           : DateTime.now().millisecondsSinceEpoch,
+  //     });
+  //   }
+
+  //   notifyListeners();
+  //   log('Recent songs restored: ${recentBox.length}');
+
+  //   // --------------- Liked Songs --------------------------
+  //   final likedSnapshot = await userRef.collection('liked').get();
+
+  //   await likedBox.clear();
+
+  //   for (final doc in likedSnapshot.docs) {
+  //     final data = doc.data();
+
+  //     await likedBox.put(doc.id, {
+  //       'id': data['id'] ?? doc.id,
+  //       'title': data['title'],
+  //       'artist': data['artist'],
+  //       'duration': data['duration'],
+  //       'is_streamable': data['is_streamable'],
+  //       'artwork': data['artwork'],
+  //       'streamUrl': data['streamUrl'],
+  //     });
+  //   }
+
+  //   notifyListeners();
+  //   log('Liked songs restored: ${likedBox.length}');
+
+  //   //--------------- playList Songs -------------------------
+  //   // final mostPlayedSnapshot=await userRef.collection('most')
+  // }
 
   Future<void> saveRecentSongs(TrackModel song) async {
     await recentBox.delete(song.id);
