@@ -1,22 +1,19 @@
 import 'dart:developer';
+import 'dart:io';
 
 import 'package:audio_service/audio_service.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-
+import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/widgets.dart';
 import 'package:hive/hive.dart';
 import 'package:just_audio/just_audio.dart';
+import 'package:dio/dio.dart';
 
 import 'package:sf/services/audio_handler.dart';
 import 'package:sf/services/audis_api.dart';
 import 'package:sf/models/track_model.dart';
 import 'package:sf/services/youtube_services.dart';
-
-import 'dart:io';
-
-import 'package:dio/dio.dart';
-
 import 'package:sf/services/download_service.dart';
 
 class TrackProvider extends ChangeNotifier {
@@ -49,18 +46,54 @@ class TrackProvider extends ChangeNotifier {
   final Map<String, double> downloadProgress = {};
   final Map<String, CancelToken> _downloadTokens = {};
   final Set<String> downloadingSongIds = {};
+
   int _playToken = 0;
   bool _isHandlingCompletion = false;
 
+  // Firestore document ID: emailPrefix__first3CharsOfUid
   String get userDocId {
     final user = FirebaseAuth.instance.currentUser;
 
-    if (user == null) {
-      throw Exception('User not logged in');
+    if (user == null || user.email == null) {
+      throw Exception('User not logged in or has no email');
     }
 
-    return user.uid;
+    return '${user.email!.split('@').first}__${user.uid.substring(0, 3)}';
   }
+
+  // ============================================================
+  // FIRESTORE DEBUG HELPER
+  // ============================================================
+
+  void _logFirestoreDebug({
+    required String operation,
+    required String path,
+    required String status,
+    Object? error,
+    StackTrace? stackTrace,
+  }) {
+    final user = FirebaseAuth.instance.currentUser;
+
+    log('''
+========== FIRESTORE DEBUG ==========
+OPERATION: $operation
+STATUS: $status
+PROJECT ID: ${Firebase.app().options.projectId}
+AUTH UID: ${user?.uid}
+AUTH EMAIL: ${user?.email}
+DOCUMENT PATH: $path
+ERROR: ${error ?? 'None'}
+=====================================
+''');
+
+    if (stackTrace != null) {
+      log('FIRESTORE STACK TRACE', stackTrace: stackTrace);
+    }
+  }
+
+  // ============================================================
+  // QUEUE
+  // ============================================================
 
   void addToQueue(TrackModel song) {
     queue.add(song);
@@ -91,7 +124,6 @@ class TrackProvider extends ChangeNotifier {
     final int nextIndex;
 
     if (currentQueueIndex == -1) {
-      // If the current song is in the queue, start after it.
       final currentIndex = _queue.indexWhere(
         (song) => song.id == currentSong?.id,
       );
@@ -108,6 +140,7 @@ class TrackProvider extends ChangeNotifier {
 
     currentQueueIndex = nextIndex;
     log('NEXT: Playing queue index $currentQueueIndex');
+
     await setSongAndPlay(_queue[currentQueueIndex]);
   }
 
@@ -117,6 +150,7 @@ class TrackProvider extends ChangeNotifier {
     await playlistBox.clear();
     await mostPlayedBox.clear();
     await downloadedSongsBox.clear();
+    await listeningStatsBox.clear();
 
     homeSongsList.clear();
     trendingSongsList.clear();
@@ -133,13 +167,16 @@ class TrackProvider extends ChangeNotifier {
     log("ALL LOCAL MUSIC DATA CLEARED");
   }
 
+  // ============================================================
+  // AUTOPLAY
+  // ============================================================
+
   Future<void> _handleSongCompleted() async {
     if (_isHandlingCompletion) return;
 
     _isHandlingCompletion = true;
 
     try {
-      // First, check whether there is a next song in the existing queue.
       if (_queue.isNotEmpty) {
         final currentIndex = currentQueueIndex == -1
             ? _queue.indexWhere((song) => song.id == currentSong?.id)
@@ -153,7 +190,6 @@ class TrackProvider extends ChangeNotifier {
         }
       }
 
-      // If there is no next queued song, use same-artist autoplay.
       await _playNextSongBySameArtist();
     } catch (e, stack) {
       log('AUTOPLAY ERROR: $e', stackTrace: stack);
@@ -170,7 +206,6 @@ class TrackProvider extends ChangeNotifier {
       return;
     }
 
-    // Remember which song was playing when the search started.
     final startingToken = _playToken;
 
     try {
@@ -178,16 +213,13 @@ class TrackProvider extends ChangeNotifier {
 
       log('AUTOPLAY: Searching songs by $artist');
 
-      // Use your existing YouTube search service.
       final videos = await _ytService.searchFromYoutube('$artist songs');
 
-      // Check whether the user started another song while searching.
       if (_playToken != startingToken || currentSong?.id != finishedSong.id) {
         log('AUTOPLAY: Search result ignored because song changed');
         return;
       }
 
-      // Remove the current song and duplicate results.
       final seenIds = <String>{};
 
       final recommendations = videos.where((video) {
@@ -205,7 +237,6 @@ class TrackProvider extends ChangeNotifier {
         return;
       }
 
-      // Convert YouTube search result into your TrackModel.
       final video = recommendations.first;
 
       final nextSong = TrackModel(
@@ -220,7 +251,6 @@ class TrackProvider extends ChangeNotifier {
 
       log('AUTOPLAY: Playing ${nextSong.title} by ${nextSong.artist}');
 
-      // Use your existing playback method.
       await setSongAndPlay(nextSong);
     } catch (e, stack) {
       log('SAME ARTIST AUTOPLAY FAILED: $e', stackTrace: stack);
@@ -251,12 +281,19 @@ class TrackProvider extends ChangeNotifier {
     }
 
     currentQueueIndex = previousIndex;
+
     log('PREVIOUS: Playing queue index $currentQueueIndex');
+
     await setSongAndPlay(_queue[currentQueueIndex]);
   }
 
+  // ============================================================
+  // CONSTRUCTOR
+  // ============================================================
+
   TrackProvider(this.handler) {
     player.positionStream.listen(_trackListeningTime);
+
     handler.onNext = () async {
       log('TRACK PROVIDER: onNext callback received');
       await playNextInQueue();
@@ -270,7 +307,8 @@ class TrackProvider extends ChangeNotifier {
     log('TRACK PROVIDER: callbacks registered');
 
     player.playingStream.listen((playing) {
-      if (_playToken == 0) return; // ignore initial
+      if (_playToken == 0) return;
+
       isPlaying = playing;
       notifyListeners();
     });
@@ -282,8 +320,13 @@ class TrackProvider extends ChangeNotifier {
     });
   }
 
+  // ============================================================
+  // LISTENING STATISTICS
+  // ============================================================
+
   DateTime get weekStart {
     final now = DateTime.now();
+
     return DateTime(
       now.year,
       now.month,
@@ -303,21 +346,28 @@ class TrackProvider extends ChangeNotifier {
         .toList();
   }
 
-  bool _isYoutubeId(String id) => RegExp(r'^[A-Za-z0-9_-]{11}$').hasMatch(id);
+  bool _isYoutubeId(String id) {
+    return RegExp(r'^[A-Za-z0-9_-]{11}$').hasMatch(id);
+  }
 
-  // --- CORE: AUDIO ONLY ---
+  // ============================================================
+  // AUDIO PLAYBACK
+  // ============================================================
+
   Future<void> setSongAndPlay(TrackModel song) async {
     await _saveListeningTime();
 
     _trackingSongId = song.id;
     _lastPosition = null;
+
     final token = ++_playToken;
+
     currentSong = song;
     isPlaying = false;
+
     notifyListeners();
 
     try {
-      // 1. Update lockscreen / notification instantly
       handler.mediaItem.add(
         MediaItem(
           id: song.id.toString(),
@@ -329,36 +379,38 @@ class TrackProvider extends ChangeNotifier {
       );
 
       await saveRecentSongs(song);
-      if (token != _playToken) return; // new tap came
+
+      if (token != _playToken) return;
 
       if (_isYoutubeId(song.id)) {
         log('YT AUDIO: ${song.id} - ${song.title}');
-        // This MUST do: get manifest -> audioOnly -> setAudioSource -> play
-        await _ytService.getAudioStream(
-          song.id,
-          player,
-          forceRefresh: true, // always fresh url, yt urls expire in ~6hr
-        );
+
+        await _ytService.getAudioStream(song.id, player, forceRefresh: true);
+
         isPlaying = true;
         notifyListeners();
       } else {
         log('AUDIUS AUDIO: ${song.id}');
+
         final freshUrl = await AudisApi().getFreshStreamUrl(song.id);
+
         if (token != _playToken) return;
+
         await player.setUrl(freshUrl);
         await player.play();
+
         isPlaying = true;
         notifyListeners();
       }
 
       if (token != _playToken) return;
 
-      // 2. Only count after actual play started
       if (player.playing) {
         await recordSongPlayedCount(song);
       }
     } catch (e, st) {
       log('PLAY ERROR: $e\n$st');
+
       if (token == _playToken) {
         isPlaying = false;
         currentSong = null;
@@ -414,7 +466,6 @@ class TrackProvider extends ChangeNotifier {
 
     final difference = position.inMilliseconds - previous.inMilliseconds;
 
-    // Ignore seeking and unexpected position jumps.
     if (difference <= 0 || difference > 2000) return;
 
     _pendingListeningMs += difference;
@@ -434,7 +485,9 @@ class TrackProvider extends ChangeNotifier {
 
     final dateKey =
         '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
+
     final key = '${dateKey}_${song.id}';
+
     final existing = Map<String, dynamic>.from(
       listeningStatsBox.get(
         key,
@@ -452,7 +505,6 @@ class TrackProvider extends ChangeNotifier {
     existing['listenedMs'] =
         (existing['listenedMs'] as int) + _pendingListeningMs;
 
-    // Reset before awaiting to avoid duplicate writes.
     final milliseconds = _pendingListeningMs;
     _pendingListeningMs = 0;
 
@@ -515,7 +567,43 @@ class TrackProvider extends ChangeNotifier {
     }).toList();
   }
 
-  // --- REST UNCHANGED ---
+  // ============================================================
+  // MIGRATE DATA SAVED UNDER users/{uid}
+  // ============================================================
+
+  Future<void> migrateUidData() async {
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) return;
+
+    final users = FirebaseFirestore.instance.collection('users');
+    final from = users.doc(user.uid);
+    final to = users.doc(userDocId);
+
+    // Copies only what is missing. The old data is not deleted.
+    Future<void> copy(String path) async {
+      final snapshot = await from.collection(path).get();
+
+      for (final doc in snapshot.docs) {
+        final target = to.collection(path).doc(doc.id);
+
+        if (!(await target.get()).exists) {
+          await target.set(doc.data());
+        }
+      }
+    }
+
+    await copy('recents');
+    await copy('liked');
+
+    for (final name in allplaylistsName()) {
+      await savePlaylistDoc(name);
+      await copy('playlists/$name/songs');
+    }
+  }
+
+  // ============================================================
+  // RESTORE MUSIC DATA FROM FIRESTORE
+  // ============================================================
 
   Future<void> restoreMusicDataFromCloud() async {
     try {
@@ -526,28 +614,17 @@ class TrackProvider extends ChangeNotifier {
         return;
       }
 
-      final uid = currentUser.uid;
-
-      log('AUTH UID: $uid');
+      log('AUTH UID: ${currentUser.uid}');
       log('CURRENT userDocId: $userDocId');
+      log('FIREBASE PROJECT: ${Firebase.app().options.projectId}');
 
-      // Find the user's Firestore document using Auth UID
-      final userSnapshot = await FirebaseFirestore.instance
+      // Runs before the local boxes are cleared below.
+      await migrateUidData();
+
+      final userRef = FirebaseFirestore.instance
           .collection('users')
-          .where('uid', isEqualTo: uid)
-          .limit(1)
-          .get();
+          .doc(userDocId);
 
-      if (userSnapshot.docs.isEmpty) {
-        log('No Firestore profile found for this UID');
-        return;
-      }
-
-      final userRef = userSnapshot.docs.first.reference;
-
-      log('ACTUAL FIRESTORE DOCUMENT ID: ${userRef.id}');
-
-      // Fetch both collections before clearing local data
       final recentSnapshot = await userRef.collection('recents').get();
 
       final likedSnapshot = await userRef.collection('liked').get();
@@ -555,7 +632,6 @@ class TrackProvider extends ChangeNotifier {
       log('Cloud recents count: ${recentSnapshot.docs.length}');
       log('Cloud liked count: ${likedSnapshot.docs.length}');
 
-      // Restore recent songs
       await recentBox.clear();
 
       for (final doc in recentSnapshot.docs) {
@@ -576,7 +652,6 @@ class TrackProvider extends ChangeNotifier {
         });
       }
 
-      // Restore liked songs
       await likedBox.clear();
 
       for (final doc in likedSnapshot.docs) {
@@ -598,72 +673,17 @@ class TrackProvider extends ChangeNotifier {
       log('Recent songs restored: ${recentBox.length}');
       log('Liked songs restored: ${likedBox.length}');
     } catch (e, stackTrace) {
-      log('Music data restoration failed: $e');
-      log('$stackTrace');
+      log('Music data restoration failed: $e', stackTrace: stackTrace);
     }
   }
 
-  // Future<void> restoreMusicDataFromCloud() async {
-  //   final userRef = FirebaseFirestore.instance
-  //       .collection('users')
-  //       .doc(userDocId);
-
-  //   // ---------------- RECENT SONGS ----------------
-
-  //   final recentSnapshot = await userRef.collection('recents').get();
-
-  //   await recentBox.clear();
-
-  //   for (final doc in recentSnapshot.docs) {
-  //     final data = doc.data();
-
-  //     final playedAt = data['playedAt'];
-
-  //     await recentBox.put(doc.id, {
-  //       'id': data['id'] ?? doc.id,
-  //       'title': data['title'],
-  //       'artist': data['artist'],
-  //       'duration': data['duration'],
-  //       'is_streamable': data['is_streamable'],
-  //       'artwork': data['artwork'],
-  //       'streamUrl': data['streamUrl'],
-  //       'playedAt': playedAt is Timestamp
-  //           ? playedAt.millisecondsSinceEpoch
-  //           : DateTime.now().millisecondsSinceEpoch,
-  //     });
-  //   }
-
-  //   notifyListeners();
-  //   log('Recent songs restored: ${recentBox.length}');
-
-  //   // --------------- Liked Songs --------------------------
-  //   final likedSnapshot = await userRef.collection('liked').get();
-
-  //   await likedBox.clear();
-
-  //   for (final doc in likedSnapshot.docs) {
-  //     final data = doc.data();
-
-  //     await likedBox.put(doc.id, {
-  //       'id': data['id'] ?? doc.id,
-  //       'title': data['title'],
-  //       'artist': data['artist'],
-  //       'duration': data['duration'],
-  //       'is_streamable': data['is_streamable'],
-  //       'artwork': data['artwork'],
-  //       'streamUrl': data['streamUrl'],
-  //     });
-  //   }
-
-  //   notifyListeners();
-  //   log('Liked songs restored: ${likedBox.length}');
-
-  //   //--------------- playList Songs -------------------------
-  //   // final mostPlayedSnapshot=await userRef.collection('most')
-  // }
+  // ============================================================
+  // RECENT SONGS
+  // ============================================================
 
   Future<void> saveRecentSongs(TrackModel song) async {
     await recentBox.delete(song.id);
+
     await recentBox.put(song.id, {
       'id': song.id,
       'title': song.title,
@@ -677,9 +697,10 @@ class TrackProvider extends ChangeNotifier {
 
     try {
       await saveSongToCloudRecents('recents', song);
+
       log('CLOUD RECENTS: Song saved successfully');
-    } catch (e) {
-      log('CLOUD RECENTS ERROR: $e');
+    } catch (e, st) {
+      log('CLOUD RECENTS ERROR', error: e, stackTrace: st);
     }
   }
 
@@ -690,36 +711,82 @@ class TrackProvider extends ChangeNotifier {
     final user = FirebaseAuth.instance.currentUser;
 
     if (user == null) {
-      print("FIREBASE: User is not logged in");
+      log('FIRESTORE RECENTS: User is not logged in');
       return;
     }
 
-    print("========== FIREBASE DEBUG ==========");
-    print("AUTH UID: ${user.uid}");
-    print("DOCUMENT USER ID: ${user.uid}");
-    print("====================================");
-
-    await FirebaseFirestore.instance
+    final docRef = FirebaseFirestore.instance
         .collection('users')
-        .doc(user.uid)
+        .doc(userDocId)
         .collection(collection)
-        .doc(song.id)
-        .set({
-          'id': song.id,
-          'title': song.title,
-          'artist': song.artist,
-          'duration': song.duration,
-          'is_streamable': song.isStreamable,
-          'artwork': song.artwork,
-          'playedAt': FieldValue.serverTimestamp(),
-        });
+        .doc(song.id);
+
+    _logFirestoreDebug(
+      operation: 'SAVE RECENT SONG',
+      path: docRef.path,
+      status: 'STARTED',
+    );
+
+    try {
+      await docRef.set({
+        'id': song.id,
+        'title': song.title,
+        'artist': song.artist,
+        'duration': song.duration,
+        'is_streamable': song.isStreamable,
+        'artwork': song.artwork,
+        'playedAt': FieldValue.serverTimestamp(),
+      });
+
+      _logFirestoreDebug(
+        operation: 'SAVE RECENT SONG',
+        path: docRef.path,
+        status: 'SUCCESS',
+      );
+    } catch (e, st) {
+      _logFirestoreDebug(
+        operation: 'SAVE RECENT SONG',
+        path: docRef.path,
+        status: 'FAILED',
+        error: e,
+        stackTrace: st,
+      );
+
+      rethrow;
+    }
   }
+
+  Future<void> removeRecentSong(String id) async {
+    await recentBox.delete(id);
+    notifyListeners();
+  }
+
+  Future<void> removeAllrecentSong() async {
+    await recentBox.clear();
+    notifyListeners();
+  }
+
+  List<Map> recentSongs() {
+    final songs = recentBox.values
+        .map((s) => Map<String, dynamic>.from(s))
+        .toList();
+
+    songs.sort((a, b) => b['playedAt'].compareTo(a['playedAt']));
+
+    return songs;
+  }
+
+  // ============================================================
+  // MOST PLAYED
+  // ============================================================
 
   Future<void> recordSongPlayedCount(TrackModel song) async {
     final existing = mostPlayedBox.get(song.id);
+
     final currentCount = existing == null
         ? 0
         : (existing['playCount'] as int? ?? 0);
+
     await mostPlayedBox.put(song.id, {
       'id': song.id,
       'title': song.title,
@@ -730,8 +797,230 @@ class TrackProvider extends ChangeNotifier {
       'streamUrl': song.streamUrl,
       'playCount': currentCount + 1,
     });
+
     notifyListeners();
   }
+
+  List<Map> mostPlayedSong() {
+    final songs = mostPlayedBox.values
+        .map((s) => Map<String, dynamic>.from(s))
+        .toList();
+
+    songs.sort(
+      (a, b) => (b['playCount'] as int).compareTo(a['playCount'] as int),
+    );
+
+    return songs.take(7).toList();
+  }
+
+  // ============================================================
+  // LIKED SONGS
+  // ============================================================
+
+  Future<void> saveLikedSongs(TrackModel song) async {
+    await likedBox.put(song.id, {
+      'id': song.id,
+      'title': song.title,
+      'artist': song.artist,
+      'duration': song.duration,
+      'is_streamable': song.isStreamable,
+      'artwork': song.artwork,
+      'streamUrl': song.streamUrl,
+    });
+
+    // Update the UI first, so a slow network does not delay it.
+    notifyListeners();
+
+    await saveSongToCloudLiked('liked', song);
+  }
+
+  Future<void> saveSongToCloudLiked(String collection, TrackModel song) async {
+    final user = FirebaseAuth.instance.currentUser;
+
+    if (user == null) {
+      log('FIRESTORE LIKED: User is not logged in');
+      return;
+    }
+
+    final docRef = FirebaseFirestore.instance
+        .collection('users')
+        .doc(userDocId)
+        .collection(collection)
+        .doc(song.id);
+
+    _logFirestoreDebug(
+      operation: 'SAVE LIKED SONG',
+      path: docRef.path,
+      status: 'STARTED',
+    );
+
+    try {
+      await docRef.set({
+        'id': song.id,
+        'title': song.title,
+        'artist': song.artist,
+        'duration': song.duration,
+        'is_streamable': song.isStreamable,
+        'artwork': song.artwork,
+        'playedAt': FieldValue.serverTimestamp(),
+      });
+
+      _logFirestoreDebug(
+        operation: 'SAVE LIKED SONG',
+        path: docRef.path,
+        status: 'SUCCESS',
+      );
+    } catch (e, st) {
+      _logFirestoreDebug(
+        operation: 'SAVE LIKED SONG',
+        path: docRef.path,
+        status: 'FAILED',
+        error: e,
+        stackTrace: st,
+      );
+
+      rethrow;
+    }
+  }
+
+  List<Map> likedSongs() {
+    return likedBox.values.map((s) => Map<String, dynamic>.from(s)).toList();
+  }
+
+  Future<void> removeLikedSong(String id) async {
+    await likedBox.delete(id);
+    notifyListeners();
+  }
+
+  // ============================================================
+  // PLAYLISTS
+  // ============================================================
+
+  Future<void> savePlaylistDoc(String pname) async {
+    if (FirebaseAuth.instance.currentUser == null) return;
+
+    await FirebaseFirestore.instance
+        .collection('users')
+        .doc(userDocId)
+        .collection('playlists')
+        .doc(pname)
+        .set({'name': pname}, SetOptions(merge: true));
+  }
+
+  Future<void> createPlaylist(String pname) async {
+    await playlistBox.put(pname, []);
+    notifyListeners();
+
+    await savePlaylistDoc(pname);
+  }
+
+  Future<void> removePlaylist(String pname) async {
+    await playlistBox.delete(pname);
+    notifyListeners();
+  }
+
+  Future<void> addToPlaylist(String pname, TrackModel tm) async {
+    final existing = List<Map>.from(
+      playlistBox.get(pname, defaultValue: <Map>[]),
+    );
+
+    existing.add({
+      'id': tm.id,
+      'title': tm.title,
+      'artist': tm.artist,
+      'duration': tm.duration,
+      'is_streamable': tm.isStreamable,
+      'artwork': tm.artwork,
+      'streamUrl': tm.streamUrl,
+    });
+
+    await playlistBox.put(pname, existing);
+    notifyListeners();
+
+    await savePlaylistDoc(pname);
+    await saveSongToCloudPlaylist('playlists', pname, tm);
+  }
+
+  Future<void> saveSongToCloudPlaylist(
+    String collection,
+    String pname,
+    TrackModel song,
+  ) async {
+    final user = FirebaseAuth.instance.currentUser;
+
+    if (user == null) {
+      log('FIRESTORE PLAYLIST: User is not logged in');
+      return;
+    }
+
+    final docRef = FirebaseFirestore.instance
+        .collection('users')
+        .doc(userDocId)
+        .collection(collection)
+        .doc(pname)
+        .collection('songs')
+        .doc(song.id);
+
+    _logFirestoreDebug(
+      operation: 'SAVE PLAYLIST SONG',
+      path: docRef.path,
+      status: 'STARTED',
+    );
+
+    try {
+      await docRef.set({
+        'id': song.id,
+        'title': song.title,
+        'artist': song.artist,
+        'duration': song.duration,
+        'is_streamable': song.isStreamable,
+        'artwork': song.artwork,
+        'playedAt': FieldValue.serverTimestamp(),
+      });
+
+      _logFirestoreDebug(
+        operation: 'SAVE PLAYLIST SONG',
+        path: docRef.path,
+        status: 'SUCCESS',
+      );
+    } catch (e, st) {
+      _logFirestoreDebug(
+        operation: 'SAVE PLAYLIST SONG',
+        path: docRef.path,
+        status: 'FAILED',
+        error: e,
+        stackTrace: st,
+      );
+
+      rethrow;
+    }
+  }
+
+  Future<void> removeFromPlaylist(String pname, String songID) async {
+    final existing = List<Map>.from(
+      playlistBox.get(pname, defaultValue: <Map>[]),
+    );
+
+    existing.removeWhere((s) => s['id'] == songID);
+
+    await playlistBox.put(pname, existing);
+
+    notifyListeners();
+  }
+
+  List<String> allplaylistsName() {
+    return playlistBox.keys.cast<String>().toList();
+  }
+
+  List<Map> songsOfPlaylist(String pname) {
+    return List<Map>.from(playlistBox.get(pname, defaultValue: <Map>[]));
+  }
+
+  // ============================================================
+  // HOME SONGS
+  // ============================================================
+
+  List<TrackModel> homeSongsList = [];
 
   Future<void> fetchTrendingSongs() async {
     try {
@@ -755,18 +1044,6 @@ class TrackProvider extends ChangeNotifier {
 
   List<TrackModel> LatestSongs() => latestSongsList;
 
-  List<Map> mostPlayedSong() {
-    final songs = mostPlayedBox.values
-        .map((s) => Map<String, dynamic>.from(s))
-        .toList();
-    songs.sort(
-      (a, b) => (b['playCount'] as int).compareTo(a['playCount'] as int),
-    );
-    return songs.take(7).toList();
-  }
-
-  List<TrackModel> homeSongsList = [];
-
   Future<void> fetchInitialHomeSongs({
     required List<String> selectedArtists,
     required String selectedLanguages,
@@ -783,9 +1060,7 @@ class TrackProvider extends ChangeNotifier {
 
     final Map<String, TrackModel> uniqueSongs = {};
 
-    // Keep existing songs until new recommendations are fetched.
     try {
-      // Fetch 2 songs from each of the first 3 selected artists.
       for (final artist in selectedArtists.take(3)) {
         try {
           log('Searching songs for: $artist');
@@ -814,7 +1089,6 @@ class TrackProvider extends ChangeNotifier {
         }
       }
 
-      // Fetch 1 additional song from the selected language.
       if (selectedLanguages.isNotEmpty) {
         try {
           log('Searching language: $selectedLanguages');
@@ -834,6 +1108,7 @@ class TrackProvider extends ChangeNotifier {
                 artwork: video.thumbnails.maxResUrl,
                 streamUrl: null,
               );
+
               break;
             }
           }
@@ -842,7 +1117,6 @@ class TrackProvider extends ChangeNotifier {
         }
       }
 
-      // Update only if at least one new song was found.
       if (uniqueSongs.isNotEmpty) {
         homeSongsList = uniqueSongs.values.take(7).toList();
         notifyListeners();
@@ -855,153 +1129,10 @@ class TrackProvider extends ChangeNotifier {
     }
   }
 
-  List<Map> recentSongs() {
-    final songs = recentBox.values
-        .map((s) => Map<String, dynamic>.from(s))
-        .toList();
-    songs.sort((a, b) => b['playedAt'].compareTo(a['playedAt']));
-    return songs;
-  }
+  // ============================================================
+  // DOWNLOADS
+  // ============================================================
 
-  Future<void> removeRecentSong(String id) async {
-    await recentBox.delete(id);
-    notifyListeners();
-  }
-
-  Future<void> removeAllrecentSong() async {
-    await recentBox.clear();
-    notifyListeners();
-  }
-
-  Future<void> saveLikedSongs(TrackModel song) async {
-    await likedBox.put(song.id, {
-      'id': song.id,
-      'title': song.title,
-      'artist': song.artist,
-      'duration': song.duration,
-      'is_streamable': song.isStreamable,
-      'artwork': song.artwork,
-      'streamUrl': song.streamUrl,
-    });
-
-    await saveSongToCloudLiked('liked', song);
-    notifyListeners();
-  }
-
-  Future<void> saveSongToCloudLiked(String collection, TrackModel song) async {
-    final user = FirebaseAuth.instance.currentUser;
-    if (user == null) return;
-
-    await FirebaseFirestore.instance
-        .collection('users')
-        .doc(userDocId)
-        .collection(collection)
-        .doc(song.id)
-        .set({
-          'id': song.id,
-          'title': song.title,
-          'artist': song.artist,
-          'duration': song.duration,
-          'is_streamable': song.isStreamable,
-          'artwork': song.artwork,
-          'playedAt': FieldValue.serverTimestamp(),
-        });
-  }
-
-  List<Map> likedSongs() =>
-      likedBox.values.map((s) => Map<String, dynamic>.from(s)).toList();
-
-  Future<void> removeLikedSong(String id) async {
-    await likedBox.delete(id);
-    notifyListeners();
-  }
-
-  Future<void> createPlaylist(String pname) async {
-    await playlistBox.put(pname, []);
-    notifyListeners();
-  }
-
-  Future<void> removePlaylist(String pname) async {
-    await playlistBox.delete(pname);
-    notifyListeners();
-  }
-
-  Future<void> addToPlaylist(String pname, TrackModel tm) async {
-    final existing = List<Map>.from(
-      playlistBox.get(pname, defaultValue: <Map>[]),
-    );
-    existing.add({
-      'id': tm.id,
-      'title': tm.title,
-      'artist': tm.artist,
-      'duration': tm.duration,
-      'is_streamable': tm.isStreamable,
-      'artwork': tm.artwork,
-      'streamUrl': tm.streamUrl,
-    });
-    await playlistBox.put(pname, existing);
-
-    await saveSongToCloudPlaylist('playlists', pname, tm);
-    notifyListeners();
-  }
-
-  Future<void> saveSongToCloudPlaylist(
-    String collection,
-    String pname,
-    TrackModel song,
-  ) async {
-    final user = FirebaseAuth.instance.currentUser;
-    if (user == null) return;
-
-    await FirebaseFirestore.instance
-        .collection('users')
-        .doc(userDocId)
-        .collection(collection)
-        .doc(pname)
-        .collection('songs')
-        .doc(song.id)
-        .set({
-          'id': song.id,
-          'title': song.title,
-          'artist': song.artist,
-          'duration': song.duration,
-          'is_streamable': song.isStreamable,
-          'artwork': song.artwork,
-          'playedAt': FieldValue.serverTimestamp(),
-        });
-  }
-
-  Future<void> removeFromPlaylist(String pname, String songID) async {
-    final existing = List<Map>.from(
-      playlistBox.get(pname, defaultValue: <Map>[]),
-    );
-    existing.removeWhere((s) => s['id'] == songID);
-    await playlistBox.put(pname, existing);
-    notifyListeners();
-  }
-
-  List<String> allplaylistsName() => playlistBox.keys.cast<String>().toList();
-  List<Map> songsOfPlaylist(String pname) =>
-      List<Map>.from(playlistBox.get(pname, defaultValue: <Map>[]));
-
-  // Future<void> addTemporaryMostPlayedData() async {
-  //   await mostPlayedBox.clear();
-  //   for (int i = 1; i <= 7; i++) {
-  //     await mostPlayedBox.put('song$i', {
-  //       'id': 'song$i',
-  //       'title': 'Test Song $i',
-  //       'artist': 'Artist $i',
-  //       'duration': 200,
-  //       'is_streamable': 'true',
-  //       'artwork': 'https://picsum.photos/300?$i',
-  //       'streamUrl': 'https://example.com/song$i.mp3',
-  //       'playCount': i == 7 ? 2 : 1,
-  //     });
-  //   }
-  //   notifyListeners();
-  // }
-
-  /// Returns true only if the saved audio file still exists.
   Future<bool> isDownloaded(String songId) async {
     final box = await downloadedSongsBox;
     final data = box.get(songId);
@@ -1015,7 +1146,6 @@ class TrackProvider extends ChangeNotifier {
     return File(path).exists();
   }
 
-  /// Returns saved download metadata for the Downloads screen.
   Future<List<Map<String, dynamic>>> getDownloadedSongs() async {
     final box = await downloadedSongsBox;
     final result = <Map<String, dynamic>>[];
@@ -1031,15 +1161,12 @@ class TrackProvider extends ChangeNotifier {
       if (path is String && await File(path).exists()) {
         result.add(song);
       } else {
-        // Remove metadata for files that no longer exist.
         await box.delete(key);
       }
     }
 
     return result;
   }
-
-  /// Downloads a direct audio URL that the source permits saving.
 
   Future<void> downloadSong(TrackModel track) async {
     final id = track.id;
@@ -1059,18 +1186,19 @@ class TrackProvider extends ChangeNotifier {
     downloadingSongIds.add(id);
     _downloadTokens[id] = cancelToken;
     downloadProgress[id] = 0.0;
+
     notifyListeners();
 
     try {
       String url;
 
       if (_isYoutubeId(id)) {
-        // Resolve a fresh YouTube audio URL.
         final uri = await _ytService.resolveAudioUri(id, forceRefresh: true);
+
         url = uri.toString();
+
         log('YT DOWNLOAD: resolved audio URL for ${track.title}');
       } else {
-        // Audius tracks use their existing direct stream URL.
         url = track.streamUrl?.trim() ?? '';
 
         if (url.isEmpty) {
@@ -1121,21 +1249,21 @@ class TrackProvider extends ChangeNotifier {
       log('Saved path: $localPath');
     } catch (e, stackTrace) {
       log('DOWNLOAD FAILED: ${track.title}', error: e, stackTrace: stackTrace);
+
       rethrow;
     } finally {
       downloadingSongIds.remove(id);
       _downloadTokens.remove(id);
       downloadProgress.remove(id);
+
       notifyListeners();
     }
   }
 
-  /// Cancels an active download.
   void cancelDownload(String songId) {
     _downloadTokens[songId]?.cancel('Download cancelled');
   }
 
-  /// Removes the saved audio file and its Hive metadata.
   Future<void> removeDownload(String songId) async {
     final box = await downloadedSongsBox;
     final data = box.get(songId);
@@ -1145,6 +1273,7 @@ class TrackProvider extends ChangeNotifier {
     }
 
     await box.delete(songId);
+
     notifyListeners();
   }
 
@@ -1159,6 +1288,7 @@ class TrackProvider extends ChangeNotifier {
 
     currentSong = song;
     isPlaying = false;
+
     notifyListeners();
 
     try {
@@ -1183,6 +1313,7 @@ class TrackProvider extends ChangeNotifier {
       await player.play();
 
       isPlaying = player.playing;
+
       notifyListeners();
 
       if (player.playing) {

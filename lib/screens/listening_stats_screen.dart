@@ -100,173 +100,198 @@ class _ListeningStatsScreenState extends State<ListeningStatsScreen> {
                 const Icon(Icons.share_outlined, color: Colors.white, size: 25),
               ],
             ),
+            tracker.weeklyListeningMinutes == 0
+                ? Container(
+                    child: Padding(
+                      padding: const EdgeInsets.only(top: 200),
+                      child: Text("No data present yet"),
+                    ),
+                  )
+                :
+                  // Statistics cards
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 26.0),
+                    child: SizedBox(
+                      height: MediaQuery.sizeOf(context).height / 1.5,
+                      width: double.infinity,
 
-            // Statistics cards
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 26.0),
-              child: SizedBox(
-                height: MediaQuery.sizeOf(context).height / 1.5,
-                width: double.infinity,
-
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    // Left column
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          // Minutes listened
-                          Container(
-                            decoration: BoxDecoration(
-                              borderRadius: BorderRadius.circular(6),
-                              color: const Color.fromARGB(86, 100, 100, 100),
-                            ),
-                            height: MediaQuery.sizeOf(context).height / 7.5,
-
-                            padding: const EdgeInsets.symmetric(
-                              vertical: 6,
-                              horizontal: 8,
-                            ),
+                          // Left column
+                          Expanded(
                             child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
                               children: [
-                                Text(
-                                  "Minutes listened",
-                                  style: TextStyle(
-                                    fontSize: 11,
-                                    color: Colors.grey,
-                                    fontWeight: FontWeight.w600,
+                                // Minutes listened
+                                Container(
+                                  decoration: BoxDecoration(
+                                    borderRadius: BorderRadius.circular(6),
+                                    color: const Color.fromARGB(
+                                      86,
+                                      100,
+                                      100,
+                                      100,
+                                    ),
+                                  ),
+                                  height:
+                                      MediaQuery.sizeOf(context).height / 7.5,
+
+                                  padding: const EdgeInsets.symmetric(
+                                    vertical: 6,
+                                    horizontal: 8,
+                                  ),
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        "Minutes listened",
+                                        style: TextStyle(
+                                          fontSize: 11,
+                                          color: Colors.grey,
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                      Text(
+                                        '${tracker.weeklyListeningMinutes}',
+                                        style: TextStyle(
+                                          color: Colors.white,
+                                          fontSize: 50,
+                                          fontWeight: FontWeight.w800,
+                                        ),
+                                      ),
+                                    ],
                                   ),
                                 ),
-                                Text(
-                                  '${tracker.weeklyListeningMinutes}',
-                                  style: TextStyle(
-                                    color: Colors.white,
-                                    fontSize: 50,
-                                    fontWeight: FontWeight.w800,
+
+                                const SizedBox(height: 16),
+
+                                // Top artist
+                                Container(
+                                  decoration: BoxDecoration(
+                                    borderRadius: BorderRadius.circular(6),
+                                    color: const Color.fromARGB(
+                                      86,
+                                      100,
+                                      100,
+                                      100,
+                                    ),
+                                  ),
+                                  height:
+                                      MediaQuery.sizeOf(context).height *
+                                      (3 / 9),
+
+                                  padding: const EdgeInsets.symmetric(
+                                    vertical: 6,
+                                    horizontal: 8,
+                                  ),
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Row(
+                                        mainAxisAlignment:
+                                            MainAxisAlignment.spaceBetween,
+                                        children: [
+                                          Text(
+                                            "Top artist",
+                                            style: TextStyle(
+                                              fontSize: 11,
+                                              color: Colors.grey,
+                                              fontWeight: FontWeight.w600,
+                                            ),
+                                          ),
+                                          Icon(
+                                            Icons.arrow_forward_ios_rounded,
+                                            size: 11,
+                                            color: Colors.grey,
+                                          ),
+                                        ],
+                                      ),
+                                      Text(
+                                        "${tracker.weeklyTopArtists.first['artist']}",
+                                        style: TextStyle(
+                                          color: Colors.white,
+                                          fontSize: 26,
+                                          fontWeight: FontWeight.w800,
+                                        ),
+                                      ),
+                                    ],
                                   ),
                                 ),
                               ],
                             ),
                           ),
 
-                          const SizedBox(height: 16),
+                          const SizedBox(width: 12),
 
-                          // Top artist
-                          Container(
-                            decoration: BoxDecoration(
-                              borderRadius: BorderRadius.circular(6),
-                              color: const Color.fromARGB(86, 100, 100, 100),
-                            ),
-                            height: MediaQuery.sizeOf(context).height * (3 / 9),
-
-                            padding: const EdgeInsets.symmetric(
-                              vertical: 6,
-                              horizontal: 8,
-                            ),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Row(
-                                  mainAxisAlignment:
-                                      MainAxisAlignment.spaceBetween,
-                                  children: [
-                                    Text(
-                                      "Top artist",
-                                      style: TextStyle(
-                                        fontSize: 11,
-                                        color: Colors.grey,
-                                        fontWeight: FontWeight.w600,
+                          // Right card
+                          Expanded(
+                            child: Container(
+                              height:
+                                  MediaQuery.sizeOf(context).height * (3 / 9),
+                              decoration: BoxDecoration(
+                                borderRadius: BorderRadius.circular(6),
+                                color: const Color.fromARGB(86, 100, 100, 100),
+                              ),
+                              padding: const EdgeInsets.symmetric(
+                                vertical: 6,
+                                horizontal: 9,
+                              ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Row(
+                                    mainAxisAlignment:
+                                        MainAxisAlignment.spaceBetween,
+                                    children: [
+                                      Text(
+                                        "Top song",
+                                        style: TextStyle(
+                                          fontSize: 11,
+                                          color: Colors.grey,
+                                          fontWeight: FontWeight.w600,
+                                        ),
                                       ),
-                                    ),
-                                    Icon(
-                                      Icons.arrow_forward_ios_rounded,
-                                      size: 11,
-                                      color: Colors.grey,
-                                    ),
-                                  ],
-                                ),
-                                Text(
-                                  "${tracker.weeklyTopArtists.first['artist']}",
-                                  style: TextStyle(
-                                    color: Colors.white,
-                                    fontSize: 26,
-                                    fontWeight: FontWeight.w800,
+                                      Icon(
+                                        Icons.arrow_forward_ios_rounded,
+                                        size: 11,
+                                        color: Colors.grey,
+                                      ),
+                                    ],
                                   ),
-                                ),
-                              ],
+                                  Text(
+                                    "${tracker.weeklyTopSongs.first['title']}",
+                                    maxLines: 2,
+                                    style: TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 23,
+                                      fontWeight: FontWeight.w800,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 4),
+                                  Container(
+                                    decoration: BoxDecoration(
+                                      borderRadius: BorderRadius.circular(10),
+                                    ),
+                                    height:
+                                        MediaQuery.sizeOf(context).height *
+                                        (3 / 15),
+                                    child: Image.network(
+                                      fit: BoxFit.cover,
+                                      tracker.weeklyTopSongs.first['artwork'],
+                                    ),
+                                  ),
+                                ],
+                              ),
                             ),
                           ),
                         ],
                       ),
                     ),
-
-                    const SizedBox(width: 12),
-
-                    // Right card
-                    Expanded(
-                      child: Container(
-                        height: MediaQuery.sizeOf(context).height * (3 / 9),
-                        decoration: BoxDecoration(
-                          borderRadius: BorderRadius.circular(6),
-                          color: const Color.fromARGB(86, 100, 100, 100),
-                        ),
-                        padding: const EdgeInsets.symmetric(
-                          vertical: 6,
-                          horizontal: 9,
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                              children: [
-                                Text(
-                                  "Top song",
-                                  style: TextStyle(
-                                    fontSize: 11,
-                                    color: Colors.grey,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                                Icon(
-                                  Icons.arrow_forward_ios_rounded,
-                                  size: 11,
-                                  color: Colors.grey,
-                                ),
-                              ],
-                            ),
-                            Text(
-                              "${tracker.weeklyTopSongs.first['title']}",
-                              maxLines: 2,
-                              style: TextStyle(
-                                color: Colors.white,
-                                fontSize: 23,
-                                fontWeight: FontWeight.w800,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                            const SizedBox(height: 4),
-                            Container(
-                              decoration: BoxDecoration(
-                                borderRadius: BorderRadius.circular(10),
-                              ),
-                              height:
-                                  MediaQuery.sizeOf(context).height * (3 / 15),
-                              child: Image.network(
-                                fit: BoxFit.cover,
-                                tracker.weeklyTopSongs.first['artwork'],
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
+                  ),
           ],
         ),
       ),
