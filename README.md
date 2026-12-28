@@ -1,6 +1,6 @@
-<p align="center">
+<!-- <p align="center">
   <img src="screenshots/banner.png" alt="M-Fy app preview" width="100%">
-</p>
+</p> -->
 
 <h1 align="center">M-Fy</h1>
 
